@@ -3,7 +3,7 @@
 Renomeia as pastas de filmes e séries para o padrão que media servers como Plex, Jellyfin, Emby e Kodi reconhecem de primeira:
 
 ```
-Título original (ano) {imdb-ttXXXXXXX}
+Título em inglês (ano) {imdb-ttXXXXXXX}
 ```
 
 | Antes | Depois |
@@ -11,6 +11,7 @@ Título original (ano) {imdb-ttXXXXXXX}
 | `Efeito colateral (2002)` | `Collateral Damage (2002) {imdb-tt0233469}` |
 | `Interestelar (2014) IMAX 1080p BrRip Dual Audio` | `Interstellar (2014) {imdb-tt0816692}` |
 | `Furiosa.2024.2160p.WEB-DL.x265` | `Furiosa A Mad Max Saga (2024) {imdb-tt12037194}` |
+| `Parasita (2019)` | `Parasite (2019) {imdb-tt6751668}` |
 | `From.S03E01.1080p.mkv` *(arquivo solto)* | vai para dentro de `FROM (2022) {imdb-tt9813792}` |
 
 É um script de um arquivo só, sem dependências. Ele busca no [TMDB](https://www.themoviedb.org/) em **pt-BR**, então funciona com pastas salvas com o nome em português. Pode rodar à mão ou sozinho, quando o qBittorrent termina um download.
@@ -75,7 +76,7 @@ Marque também **Mostrar janela do console**, senão a janela de escolha não ap
 
 - Feito para Windows.
 - Um título que contém um ano, como *Blade Runner 2049*, é lido errado. A busca não acha e o script pede outro termo.
-- O título original de obras não ocidentais vem no alfabeto original (*Parasita* → `기생충 (2019) {imdb-tt6751668}`).
+- Se o TMDB não tiver o título em inglês, a pasta fica com o título original.
 - Ao renomear pelo qBittorrent, o torrent sai da lista, ou seja, para de semear.
 
 ## Créditos

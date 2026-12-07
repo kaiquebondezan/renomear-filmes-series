@@ -1,4 +1,4 @@
-r"""Renomeia pastas de filmes e séries para: Título original (ano) {imdb-ttXXXXXXX}
+r"""Renomeia pastas de filmes e séries para: Título em inglês (ano) {imdb-ttXXXXXXX}
 
 Uso:
   py renomear.py D:\Plex\Filmes        organiza tudo que já está na pasta
@@ -111,13 +111,15 @@ def escolher(nome, tipo, raiz):
                 r = res[int(esc) - 1]
                 break
 
-    imdb = tmdb(f"/{tipo}/{r['id']}/external_ids").get("imdb_id")
-    if not (imdb and data(r)):
+    # título em inglês + id do IMDb numa chamada só (sem tradução em inglês, o TMDB devolve o original)
+    det = tmdb(f"/{tipo}/{r['id']}", language="en-US", append_to_response="external_ids")
+    imdb = det["external_ids"].get("imdb_id")
+    if not (imdb and data(det)):
         log(f"SEM IMDB/ANO no TMDB: {original(r)} (id {r['id']})",
             f"  {AMARELO}! {original(r)} não tem IMDb ou ano no TMDB{FIM}")
         return None
-    titulo = re.sub(r'[<>:"/\\|?*]', "", original(r)).strip(" .")
-    return f"{titulo} ({data(r)[:4]}) {{imdb-{imdb}}}"
+    titulo = re.sub(r'[<>:"/\\|?*]', "", det.get("title") or det.get("name") or original(r)).strip(" .")
+    return f"{titulo} ({data(det)[:4]}) {{imdb-{imdb}}}"
 
 
 def planejar(item, raiz, tipo):
