@@ -1,0 +1,87 @@
+# plex-renomear
+
+Renomeia as pastas de filmes e séries para o padrão que o Plex (e o Jellyfin) reconhecem de primeira:
+
+```
+Título original (ano) {imdb-ttXXXXXXX}
+```
+
+| Antes | Depois |
+|---|---|
+| `Efeito colateral (2002)` | `Collateral Damage (2002) {imdb-tt0233469}` |
+| `Interestelar (2014) IMAX 1080p BrRip Dual Audio` | `Interstellar (2014) {imdb-tt0816692}` |
+| `Furiosa.2024.2160p.WEB-DL.x265` | `Furiosa A Mad Max Saga (2024) {imdb-tt12037194}` |
+| `From.S03E01.1080p.mkv` *(arquivo solto)* | vai para dentro de `FROM (2022) {imdb-tt9813792}` |
+
+É um script de um arquivo só, sem dependências. Ele busca no [TMDB](https://www.themoviedb.org/) em **pt-BR**, então funciona com pastas salvas com o nome em português. Pode rodar à mão ou sozinho, quando o qBittorrent termina um download.
+
+## Como funciona
+
+- Lê o título e o ano do nome da pasta e descarta o resto (`2160p`, `WEB-DL`, `S03E01`...).
+- Busca no TMDB e fica só com os resultados cujo nome bate exatamente, pelo título original ou pelo título em pt-BR.
+  - **Um resultado:** renomeia direto.
+  - **Vários:** mostra as opções e você escolhe o número.
+  - **Nenhum:** pede outro termo de busca. Deixando em branco, a pasta é pulada.
+- Pastas que já estão no padrão são puladas. Se a pasta já tiver `{imdb-tt...}` no nome, ele usa esse id e não faz a busca.
+- Episódio novo de uma série que já está organizada vai direto para a pasta dela, sem perguntar nada.
+- Nunca sobrescreve: se já existir um arquivo com o mesmo nome no destino, o arquivo fica onde estava e o conflito vai para o log.
+- Tudo o que foi feito fica registrado no `renomear.log`, na mesma pasta do script.
+
+## Instalação (Windows)
+
+1. Instale o [Python](https://www.python.org/downloads/) 3.8 ou mais novo.
+2. Baixe o `renomear.py` (e, se quiser, o `organizar.bat`) para uma pasta qualquer.
+3. Crie uma conta no [TMDB](https://www.themoviedb.org/signup) e pegue a **Chave da API** em *Configurações → API*. Depois rode no terminal:
+   ```
+   setx TMDB_KEY "sua_chave"
+   ```
+4. Abra o `renomear.py` e ajuste as suas pastas no topo do arquivo:
+   ```python
+   RAIZES = {r"D:\Plex\Filmes": "movie", r"D:\Plex\Series": "tv"}
+   ```
+
+## Uso manual
+
+Organiza tudo o que já está numa pasta:
+
+```
+py renomear.py D:\Plex\Filmes
+py renomear.py D:\Plex\Series
+```
+
+Ou dê dois cliques no `organizar.bat`, que roda as duas pastas. Ajuste os caminhos dentro dele também.
+
+> A primeira vez, teste com uma cópia de algumas pastas. O script renomeia direto e só para quando há mais de uma opção.
+
+## Automático com o qBittorrent
+
+Com isso, cada download que termina numa das pastas configuradas é renomeado na hora. Downloads salvos em outros lugares são ignorados. Funciona tanto se você cria a pasta ao adicionar o torrent quanto se o próprio torrent cria a pasta dele.
+
+**1. Ative a Interface Web.** O script precisa dela para tirar o torrent do qBittorrent, mantendo os arquivos, antes de renomear. Sem isso, o qBittorrent acusa "arquivos ausentes". Em *Ferramentas → Opções → Interface Web*:
+- marque **Interface Web (Controle remoto)**;
+- em **Endereço IP**, coloque `127.0.0.1`, para só o seu PC acessar. Deixe a porta em `8080`;
+- defina um usuário e uma senha quaisquer;
+- marque **Ignorar autenticação para clientes no localhost**.
+
+**2. Configure o programa externo.** Em *Opções → Downloads → Executar programa externo → Ao concluir o torrent*:
+
+```
+py "C:\caminho\para\renomear.py" "%F" "%K"
+```
+
+Marque também **Mostrar janela do console**, senão a janela de escolha não aparece quando houver mais de uma opção.
+
+## Limitações
+
+- Feito para Windows.
+- Um título que contém um ano, como *Blade Runner 2049*, é lido errado. A busca não acha e o script pede outro termo.
+- O título original de obras não ocidentais vem no alfabeto original (*Parasita* → `기생충 (2019) {imdb-tt6751668}`).
+- Ao renomear pelo qBittorrent, o torrent sai da lista, ou seja, para de semear.
+
+## Créditos
+
+Este projeto usa a API do [TMDB](https://www.themoviedb.org/), mas não é endossado nem certificado pelo TMDB.
+
+## Licença
+
+[MIT](LICENSE)
