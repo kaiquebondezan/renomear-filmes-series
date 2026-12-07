@@ -1,4 +1,4 @@
-r"""Renomeia pastas do Plex para: Título original (ano) {imdb-ttXXXXXXX}
+r"""Renomeia pastas de filmes e séries para: Título original (ano) {imdb-ttXXXXXXX}
 
 Uso:
   py renomear.py D:\Plex\Filmes        organiza tudo que já está na pasta
@@ -165,7 +165,7 @@ def achar_raiz(alvo):
 def main():
     achado = achar_raiz(sys.argv[1])
     if not achado:
-        return  # download fora do Plex: ignora
+        return  # download fora das pastas configuradas: ignora
     raiz, tipo, item = achado
 
     if item is None:  # modo manual: organiza a pasta inteira

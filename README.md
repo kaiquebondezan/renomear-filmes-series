@@ -1,6 +1,6 @@
-# plex-renomear
+# renomear-filmes-series
 
-Renomeia as pastas de filmes e séries para o padrão que o Plex (e o Jellyfin) reconhecem de primeira:
+Renomeia as pastas de filmes e séries para o padrão que media servers como Plex, Jellyfin, Emby e Kodi reconhecem de primeira:
 
 ```
 Título original (ano) {imdb-ttXXXXXXX}
@@ -35,7 +35,7 @@ Título original (ano) {imdb-ttXXXXXXX}
    ```
    setx TMDB_KEY "sua_chave"
    ```
-4. Abra o `renomear.py` e ajuste as suas pastas no topo do arquivo:
+4. Abra o `renomear.py` e troque as pastas de exemplo pelas suas, no topo do arquivo:
    ```python
    RAIZES = {r"D:\Plex\Filmes": "movie", r"D:\Plex\Series": "tv"}
    ```
