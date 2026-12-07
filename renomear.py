@@ -259,18 +259,55 @@ def mover(origem, destino):
         os.rmdir(origem)
 
 
-def remover_do_qbit(hash_):
-    host = urllib.parse.urlsplit(QBIT).netloc
-    req = urllib.request.Request(f"{QBIT}/torrents/delete", method="POST",
-                                 data=urllib.parse.urlencode({"hashes": hash_, "deleteFiles": "false"}).encode())
+def qbit(acao, **params):
+    host, q = urllib.parse.urlsplit(QBIT).netloc, urllib.parse.urlencode(params)
+    req = (urllib.request.Request(f"{QBIT}/torrents/info?{q}") if acao == "info"
+           else urllib.request.Request(f"{QBIT}/torrents/{acao}", data=q.encode()))
     try:
-        urllib.request.urlopen(req, timeout=10).close()
-    except urllib.error.HTTPError:
-        raise Erro(f"O qBittorrent ({host}) recusou o acesso.\n  Em Opções → Interface Web, marque "
-                   f"\"Ignorar autenticação para clientes no localhost\". Nada foi renomeado.") from None
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.load(r) if acao == "info" else None
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise Erro(f"O qBittorrent ({host}) recusou o acesso.\n  Em Opções → Interface Web, marque "
+                       f"\"Ignorar autenticação para clientes no localhost\". Nada foi renomeado.") from None
+        raise Erro(f"O qBittorrent recusou o pedido ({acao}, erro {e.code}). Nada foi renomeado.") from None
     except urllib.error.URLError:
         raise Erro(f"Não consegui falar com o qBittorrent em {host}.\n"
                    f"  Ative a Interface Web (veja o README). Nada foi renomeado.") from None
+
+
+def dentro(caminho, pasta):
+    return os.path.normcase(caminho + os.sep).startswith(os.path.normcase(pasta + os.sep))
+
+
+def renomear_no_qbit(hash_, origem, destino, raiz):
+    """Quem renomeia é o próprio qBittorrent: ele move os arquivos e continua semeando."""
+    t = qbit("info", hashes=hash_)
+    if not t:
+        raise Erro("Esse torrent não está mais no qBittorrent. Nada foi renomeado.")
+    salvo = os.path.normpath(t[0]["save_path"])
+    alvo = os.path.join(raiz, os.path.relpath(destino, raiz).split(os.sep)[0])  # raiz\Título (ano) {imdb-...}
+    logging.info(f"{origem}  ->  {destino}  (pelo qBittorrent)")
+    if (os.path.normcase(salvo) == os.path.normcase(raiz) and os.path.isdir(origem)
+            and (not os.path.exists(alvo) or os.path.normcase(alvo) == os.path.normcase(origem))):
+        # torrent que cria a própria pasta: renomeia a pasta dentro do torrent
+        qbit("renameFolder", hash=hash_, oldPath=os.path.basename(origem), newPath=os.path.basename(alvo))
+    else:
+        # arquivo solto, pasta criada por você, ou episódio indo para a pasta da série que já existe
+        qbit("setLocation", hashes=hash_, location=alvo + salvo[len(origem):] if dentro(salvo, origem) else alvo)
+    for _ in range(60):  # o qBittorrent move em segundo plano: espera terminar
+        if dentro(os.path.normpath(qbit("info", hashes=hash_)[0]["content_path"]), alvo):
+            break
+        print(f"{CINZA}qBittorrent movendo os arquivos...{FIM}", end="\r", flush=True)
+        time.sleep(1)
+    else:
+        raise Erro("O qBittorrent ainda não terminou de mover os arquivos. Confira a pasta daqui a pouco.")
+    print(LIMPA, end="")
+    if os.path.isdir(origem) and not dentro(alvo, origem):
+        try:
+            os.rmdir(origem)  # pasta criada por você fica vazia depois que o qBittorrent move
+        except OSError:
+            pass
 
 
 def achar_raiz(alvo):
@@ -328,9 +365,8 @@ def main():
     if FORMATO.fullmatch(item):
         print(f"  {CINZA}já está organizado{FIM}")
     elif plano := planejar(item, raiz, tipo):
-        remover_do_qbit(sys.argv[2])
-        print(f"  {VERDE}✔ Removido do qBittorrent (arquivos mantidos){FIM}")
-        mover(*plano)  # se o qBittorrent ainda não soltou os arquivos, renomear() espera
+        renomear_no_qbit(sys.argv[2], *plano, raiz)
+        print(f"  {VERDE}✔ Renomeado pelo qBittorrent (continua semeando){FIM}")
     print(f"\n{CINZA}Fechando em 5s...{FIM}")
     time.sleep(5)
 
@@ -353,6 +389,8 @@ if __name__ == "__main__":
         assert achar_raiz(r"d:\plex\filmes") == (r"D:\Plex\Filmes", "movie", None)
         assert achar_raiz(r"D:\Plex\Series\From\S03\ep1.mkv") == (r"D:\Plex\Series", "tv", "From")
         assert achar_raiz(r"D:\Plex\Temp\x") is None
+        assert dentro(r"D:\Plex\Filmes\X (2020) {imdb-tt1}\a.mkv", r"D:\Plex\Filmes\x (2020) {imdb-tt1}")
+        assert not dentro(r"D:\Plex\Filmes\X (2020) {imdb-tt1} extra", r"D:\Plex\Filmes\X (2020) {imdb-tt1}")
         # menu: ↓ ↓ ↑ Enter = 2ª opção; Esc = pula; "3" = 3ª direto
         teclas = iter(["\xe0", "P", "\xe0", "P", "\xe0", "H", "\r", "\x1b", "3"])
         assert menu("t", ["a", "b", "c"], lambda: next(teclas)) == 1

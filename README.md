@@ -70,7 +70,7 @@ py renomear.py D:\Plex\Filmes --refazer
 
 Com isso, cada download que termina numa das pastas configuradas é renomeado na hora. Downloads salvos em outros lugares são ignorados. Funciona tanto se você cria a pasta ao adicionar o torrent quanto se o próprio torrent cria a pasta dele.
 
-**1. Ative a Interface Web.** O script precisa dela para tirar o torrent do qBittorrent, mantendo os arquivos, antes de renomear. Sem isso, o qBittorrent acusa "arquivos ausentes". Em *Ferramentas → Opções → Interface Web*:
+**1. Ative a Interface Web.** O script pede para o próprio qBittorrent renomear a pasta, assim o torrent continua semeando com o nome novo. Em *Ferramentas → Opções → Interface Web*:
 - marque **Interface Web (Controle remoto)**;
 - em **Endereço IP**, coloque `127.0.0.1`, para só o seu PC acessar. Deixe a porta em `8080`;
 - defina um usuário e uma senha quaisquer;
@@ -93,7 +93,8 @@ Quando um download termina, aparece uma janela assim, que fecha sozinha depois d
 - Feito para Windows.
 - Um título que contém um ano, como *Blade Runner 2049*, é lido errado. A busca não acha e o script pede outro termo.
 - Se o TMDB não tiver o título em inglês, a pasta fica com o título original.
-- Ao renomear pelo qBittorrent, o torrent sai da lista, ou seja, para de semear.
+- O modo manual não avisa o qBittorrent. Um torrent que ainda está na lista fica com "arquivos ausentes" se a pasta dele for renomeada assim.
+- Um episódio cujo torrent cria a própria pasta vai para dentro da pasta da série nessa subpasta. Plex, Jellyfin e Kodi acham do mesmo jeito.
 
 ## Créditos
 
