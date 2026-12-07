@@ -129,7 +129,9 @@ def planejar(item, raiz, tipo):
         return None
     origem = os.path.join(raiz, item)
     arquivo = os.path.isfile(origem)
+    print(f"{CINZA}verificando {item}...{FIM}", end="\r", flush=True)  # some quando termina
     novo = escolher(os.path.splitext(item)[0] if arquivo else item, tipo, raiz)
+    print("\033[2K", end="")
     if not novo:
         log(f"PULADO: {origem}", f"{CINZA}{item}{FIM}\n  {AMARELO}↷ pulado{FIM}\n")
         return None
@@ -140,15 +142,27 @@ def planejar(item, raiz, tipo):
     return origem, destino
 
 
+def renomear(origem, destino):
+    """Só renomeia, nunca copia: shutil.move copiaria o arquivo inteiro quando ele está em uso.
+    Se o arquivo estiver preso (qBittorrent, antivírus, player), tenta de novo por até ~30s."""
+    logging.info(f"{origem}  ->  {destino}")  # só no arquivo; a tela já mostrou no planejar
+    for _ in range(10):
+        try:
+            os.rename(origem, destino)
+            return print("\033[2K", end="")  # limpa o "tentando de novo", se apareceu
+        except PermissionError:
+            print(f"{CINZA}arquivo em uso, tentando de novo...{FIM}", end="\r", flush=True)
+            time.sleep(3)
+    os.rename(origem, destino)  # última tentativa: se falhar, o erro aparece e nada foi mexido
+
+
 def mover(origem, destino):
     """Renomeia; se o destino já existe (episódio novo de série), mescla sem sobrescrever nada."""
     if os.path.normcase(origem) == os.path.normcase(destino):  # só muda maiúscula: "resident evil" -> "Resident Evil"
-        logging.info(f"{origem}  ->  {destino}")
-        return os.rename(origem, destino)
+        return renomear(origem, destino)
     if not os.path.exists(destino):
         os.makedirs(os.path.dirname(destino), exist_ok=True)
-        logging.info(f"{origem}  ->  {destino}")  # só no arquivo; a tela já mostrou no planejar
-        return shutil.move(origem, destino)
+        return renomear(origem, destino)
     if not (os.path.isdir(origem) and os.path.isdir(destino)):
         return log(f"CONFLITO, já existe {destino}; mantido {origem}",
                    f"  {AMARELO}! já existe {os.path.basename(destino)}, mantido onde estava{FIM}")
@@ -188,8 +202,7 @@ def main():
     req = urllib.request.Request(f"{QBIT}/torrents/delete", method="POST", data=urllib.parse.urlencode(
         {"hashes": sys.argv[2], "deleteFiles": "false"}).encode())
     urllib.request.urlopen(req, timeout=10).close()
-    time.sleep(3)  # espera o qBittorrent soltar os arquivos
-    mover(*plano)
+    mover(*plano)  # se o qBittorrent ainda não soltou os arquivos, renomear() espera
 
 
 if __name__ == "__main__":
@@ -210,6 +223,12 @@ if __name__ == "__main__":
         os.makedirs(os.path.join(t, "resident evil", "sub"))
         mover(os.path.join(t, "resident evil"), os.path.join(t, "Resident Evil"))
         assert os.listdir(t) == ["Resident Evil"] and os.listdir(os.path.join(t, "Resident Evil")) == ["sub"]
+        # arquivo preso (como o qBittorrent faz): espera soltar e renomeia, sem copiar
+        import threading
+        preso = open(os.path.join(t, "Resident Evil", "filme.mkv"), "w")
+        threading.Timer(2, preso.close).start()
+        renomear(os.path.join(t, "Resident Evil"), os.path.join(t, "Resident Evil (2026)"))
+        assert os.listdir(t) == ["Resident Evil (2026)"]
         shutil.rmtree(t)
         print("ok")
         sys.exit()
