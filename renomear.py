@@ -1,8 +1,9 @@
 r"""Renomeia pastas de filmes e séries para: Título em inglês (ano) {imdb-ttXXXXXXX}
 
 Uso:
-  py renomear.py D:\Plex\Filmes        organiza tudo que já está na pasta
-  py renomear.py "%F" "%K"             chamado pelo qBittorrent ao concluir
+  py renomear.py D:\Plex\Filmes             organiza tudo que já está na pasta
+  py renomear.py D:\Plex\Filmes --refazer   idem, incluindo as pastas que já estão no padrão
+  py renomear.py "%F" "%K"                  chamado pelo qBittorrent ao concluir
 """
 import json, logging, os, re, shutil, sys, time, unicodedata
 import urllib.parse, urllib.request
@@ -124,13 +125,15 @@ def escolher(nome, tipo, raiz):
 
 def planejar(item, raiz, tipo):
     """item = nome direto dentro da raiz (pasta, ou arquivo solto de torrent de 1 arquivo)."""
-    if FORMATO.fullmatch(item):
+    if FORMATO.fullmatch(item) and "--refazer" not in sys.argv:
         return None
     origem = os.path.join(raiz, item)
     arquivo = os.path.isfile(origem)
     novo = escolher(os.path.splitext(item)[0] if arquivo else item, tipo, raiz)
     if not novo:
         log(f"PULADO: {origem}", f"{CINZA}{item}{FIM}\n  {AMARELO}↷ pulado{FIM}\n")
+        return None
+    if novo == item:  # já está certo
         return None
     print(f"{CINZA}{item}{FIM}\n  {VERDE}→ {novo}{FIM}\n")
     destino = os.path.join(raiz, novo, item) if arquivo else os.path.join(raiz, novo)
@@ -139,6 +142,9 @@ def planejar(item, raiz, tipo):
 
 def mover(origem, destino):
     """Renomeia; se o destino já existe (episódio novo de série), mescla sem sobrescrever nada."""
+    if os.path.normcase(origem) == os.path.normcase(destino):  # só muda maiúscula: "resident evil" -> "Resident Evil"
+        logging.info(f"{origem}  ->  {destino}")
+        return os.rename(origem, destino)
     if not os.path.exists(destino):
         os.makedirs(os.path.dirname(destino), exist_ok=True)
         logging.info(f"{origem}  ->  {destino}")  # só no arquivo; a tela já mostrou no planejar
@@ -199,6 +205,12 @@ if __name__ == "__main__":
         assert achar_raiz(r"d:\plex\filmes") == (r"D:\Plex\Filmes", "movie", None)
         assert achar_raiz(r"D:\Plex\Series\From\S03\ep1.mkv") == (r"D:\Plex\Series", "tv", "From")
         assert achar_raiz(r"D:\Plex\Temp\x") is None
+        import tempfile
+        t = tempfile.mkdtemp()
+        os.makedirs(os.path.join(t, "resident evil", "sub"))
+        mover(os.path.join(t, "resident evil"), os.path.join(t, "Resident Evil"))
+        assert os.listdir(t) == ["Resident Evil"] and os.listdir(os.path.join(t, "Resident Evil")) == ["sub"]
+        shutil.rmtree(t)
         print("ok")
         sys.exit()
     try:

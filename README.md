@@ -52,6 +52,12 @@ py renomear.py D:\Plex\Series
 
 Ou dê dois cliques no `organizar.bat`, que roda as duas pastas. Ajuste os caminhos dentro dele também.
 
+Pastas que já estão no padrão são puladas. Para revisar também essas, por exemplo pastas antigas com o nome em português ou organizadas por outra ferramenta, use `--refazer`:
+
+```
+py renomear.py D:\Plex\Filmes --refazer
+```
+
 > A primeira vez, teste com uma cópia de algumas pastas. O script renomeia direto e só para quando há mais de uma opção.
 
 ## Automático com o qBittorrent
