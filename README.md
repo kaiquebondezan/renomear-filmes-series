@@ -21,12 +21,12 @@ Título em inglês (ano) {imdb-ttXXXXXXX}
 - Lê o título e o ano do nome da pasta e descarta o resto (`2160p`, `WEB-DL`, `S03E01`...).
 - Busca no TMDB e fica só com os resultados cujo nome bate exatamente, pelo título original ou pelo título em pt-BR.
   - **Um resultado:** renomeia direto.
-  - **Vários:** mostra as opções e você escolhe o número.
+  - **Vários:** mostra as opções com a nota do TMDB; você escolhe com as setas ↑↓ e Enter (ou o número), e Esc pula.
   - **Nenhum:** pede outro termo de busca. Deixando em branco, a pasta é pulada.
 - Pastas que já estão no padrão são puladas. Se a pasta já tiver `{imdb-tt...}` no nome, ele usa esse id e não faz a busca.
 - Episódio novo de uma série que já está organizada vai direto para a pasta dela, sem perguntar nada.
 - Nunca sobrescreve: se já existir um arquivo com o mesmo nome no destino, o arquivo fica onde estava e o conflito vai para o log.
-- Tudo o que foi feito fica registrado no `renomear.log`, na mesma pasta do script.
+- No final, mostra um resumo: quantas foram renomeadas, quais foram puladas (e por quê) e os conflitos. Tudo também fica registrado no `renomear.log`, na mesma pasta do script.
 
 ## Instalação (Windows)
 

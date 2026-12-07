@@ -6,7 +6,7 @@ Uso:
   py renomear.py "%F" "%K"                  chamado pelo qBittorrent ao concluir
 """
 import json, logging, os, re, shutil, sys, time, unicodedata
-import urllib.parse, urllib.request
+import urllib.error, urllib.parse, urllib.request
 
 # ---- configure aqui ----
 RAIZES = {r"D:\Plex\Filmes": "movie", r"D:\Plex\Series": "tv"}  # pasta -> "movie" (filmes) ou "tv" (séries)
@@ -14,6 +14,7 @@ QBIT = "http://localhost:8080/api/v2"  # Interface Web do qBittorrent
 # ------------------------
 
 FORMATO = re.compile(r".+ \(\d{4}\) \{imdb-tt\d+\}")
+RESUMO = {"renomeadas": 0, "certas": 0, "puladas": [], "conflitos": []}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", handlers=[
     logging.FileHandler(os.path.join(os.path.dirname(os.path.abspath(__file__)), "renomear.log"), encoding="utf-8")])
@@ -21,6 +22,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s  %(message)s", handl
 os.system("")  # liga as cores no console do Windows
 sys.stdout.reconfigure(encoding="utf-8")  # "→" e títulos em japonês não quebram se a saída for redirecionada
 CINZA, VERDE, AMARELO, VERMELHO, NEGRITO, FIM = "\033[90m", "\033[32m", "\033[33m", "\033[31m", "\033[1m", "\033[0m"
+LIMPA = "\033[2K"  # apaga a linha atual (o "verificando..." que fica por baixo)
+
+
+class Pulado(Exception):
+    """Motivo de pular uma pasta (vai para a tela e para o resumo)."""
+
+
+class Erro(Exception):
+    """Erro com explicação para quem usa, sem traceback."""
 
 
 def log(msg, tela=None):
@@ -29,19 +39,47 @@ def log(msg, tela=None):
     print(tela or msg)
 
 
+def plural(n, um, varios):
+    return f"{n} {um if n == 1 else varios}"
+
+
+def largura(s):
+    """Colunas que o texto ocupa no terminal (japonês/chinês ocupam 2 cada)."""
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+
+def alinhar(s, w):
+    return s + " " * (w - largura(s))
+
+
+def secao(texto):
+    print(f"\n{LIMPA}{NEGRITO}━━ {texto} ━━{FIM}\n")
+
+
 def chave_tmdb():
     """Variável de ambiente; se o processo não a herdou (qBittorrent aberto antes do setx), lê do registro."""
     if chave := os.environ.get("TMDB_KEY"):
         return chave
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
-        return winreg.QueryValueEx(h, "TMDB_KEY")[0]
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as h:
+            return winreg.QueryValueEx(h, "TMDB_KEY")[0]
+    except FileNotFoundError:
+        raise Erro('Chave do TMDB não encontrada.\n  Rode:  setx TMDB_KEY "sua_chave"   (veja o README)') from None
 
 
 def tmdb(path, **params):
     q = urllib.parse.urlencode({"api_key": chave_tmdb(), "language": "pt-BR", **params})
-    with urllib.request.urlopen(f"https://api.themoviedb.org/3{path}?{q}", timeout=15) as r:
-        return json.load(r)
+    try:
+        with urllib.request.urlopen(f"https://api.themoviedb.org/3{path}?{q}", timeout=15) as r:
+            return json.load(r)
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            raise Erro('Chave do TMDB inválida.\n  Confira em themoviedb.org → Configurações → API e rode:  '
+                       'setx TMDB_KEY "sua_chave"') from None
+        raise
+    except urllib.error.URLError:
+        raise Erro("Sem conexão com o TMDB (api.themoviedb.org). Confira a internet e tente de novo.") from None
 
 
 def termo_busca(nome):
@@ -67,10 +105,42 @@ def data(r):
     return r.get("release_date") or r.get("first_air_date") or ""
 
 
+def menu(titulo, opcoes, tecla=None):
+    """Setas ↑↓ e Enter escolhem, Esc pula, número escolhe direto. Devolve o índice ou None.
+    Ao sair, apaga o menu da tela. `tecla` só existe para o --teste simular o teclado."""
+    if tecla is None:
+        import msvcrt
+        tecla = msvcrt.getwch
+    i, n = 0, len(opcoes)
+    print(f"{LIMPA}{NEGRITO}{titulo}{FIM}\033[?25l")  # ?25l esconde o cursor
+    try:
+        while True:
+            for j, op in enumerate(opcoes):
+                print(f"{LIMPA}  {VERDE}❯{FIM} {NEGRITO}{op}{FIM}" if j == i else f"{LIMPA}    {op}")
+            print(f"{LIMPA}  {CINZA}↑↓ escolhe · Enter confirma · Esc pula{FIM}", flush=True)
+            k = tecla()
+            if k in ("\x00", "\xe0"):  # setas chegam em 2 partes
+                k = tecla()
+                i = (i - 1) % n if k == "H" else (i + 1) % n if k == "P" else i
+            elif k == "\r":
+                return i
+            elif k == "\x1b":
+                return None
+            elif k == "\x03":
+                raise KeyboardInterrupt
+            elif k.isdigit() and 1 <= int(k) <= n:
+                return int(k) - 1
+            print(f"\033[{n + 1}A", end="")  # volta ao topo da lista para redesenhar
+    finally:
+        print(f"\033[{n + 2}A\033[J\033[?25h", end="", flush=True)  # apaga título+lista, mostra o cursor
+
+
 def escolher(nome, tipo, raiz):
-    """Devolve o novo nome da pasta, ou None se não achou / você pulou."""
+    """Devolve o novo nome da pasta. Levanta Pulado com o motivo se não der."""
     if m := re.search(r"imdb-(tt\d+)", nome):
         res = tmdb(f"/find/{m[1]}", external_source="imdb_id")[f"{tipo}_results"]
+        if not res:
+            raise Pulado(f"{m[1]} não existe no TMDB")
     else:
         termo, ano = termo_busca(nome)
         # série que já tem pasta organizada (episódio novo de "From" -> "From (2022) {imdb-...}")
@@ -86,58 +156,62 @@ def escolher(nome, tipo, raiz):
             if ano:  # ano do nome pode estar errado: tenta sem
                 ano = None
                 continue
-            termo = input(f"\nNada encontrado para '{termo}' ({nome}). Outro termo (Enter pula): ").strip()
+            termo = input(f"{LIMPA}{NEGRITO}{nome}{FIM}\n  {AMARELO}Nada encontrado para '{termo}'.{FIM} "
+                          f"Outro termo (Enter pula): ").strip()
+            print("\033[2A\033[J", end="")  # apaga a pergunta
             if not termo:
-                return None
+                raise Pulado("nada encontrado")
         # só fica com quem tem o nome exato, no título original OU no pt-BR ("Guerra Civil" = Civil War e
         # também um filme cujo original é "Guerra Civil": os dois aparecem e você escolhe)
         alvo = norm(termo)
         exatos = [r for r in res if alvo and alvo in (norm(original(r)), norm(r.get("title") or r.get("name")))]
         res = (exatos or res)[:5]
-    if not res:
-        return None
 
     r = res[0]
     if len(res) > 1:
-        print(f"{NEGRITO}{nome}{FIM}")
-        for i, op in enumerate(res, 1):
-            pt = op.get("title") or op.get("name")
-            extra = f"  {CINZA}{pt}{FIM}" if norm(pt) != norm(original(op)) else ""
-            print(f"  {AMARELO}{i}{FIM}  {original(op)} ({data(op)[:4]}){extra}")
-        while True:
-            esc = input(f"  {AMARELO}Qual? (Enter pula):{FIM} ").strip()
-            if not esc:
-                return None
-            if esc.isdigit() and 1 <= int(esc) <= len(res):
-                r = res[int(esc) - 1]
-                break
+        col1 = [f"{original(op)} ({data(op)[:4]})" for op in res]
+        col2 = [pt if norm(pt := op.get("title") or op.get("name")) != norm(original(op)) else "" for op in res]
+        w1, w2 = max(map(largura, col1)), max(map(largura, col2))
+        linhas = [f"{alinhar(a, w1)}  {CINZA}{alinhar(b, w2)}{FIM}  {AMARELO}★ {op.get('vote_average', 0):.1f}{FIM}"
+                  for a, b, op in zip(col1, col2, res)]
+        # ponytail: linha maior que a janela quebra em duas e o redesenho desalinha; cortar se incomodar
+        esc = menu(nome, linhas)
+        if esc is None:
+            raise Pulado("você pulou")
+        r = res[esc]
 
     # título em inglês + id do IMDb numa chamada só (sem tradução em inglês, o TMDB devolve o original)
     det = tmdb(f"/{tipo}/{r['id']}", language="en-US", append_to_response="external_ids")
     imdb = det["external_ids"].get("imdb_id")
     if not (imdb and data(det)):
-        log(f"SEM IMDB/ANO no TMDB: {original(r)} (id {r['id']})",
-            f"  {AMARELO}! {original(r)} não tem IMDb ou ano no TMDB{FIM}")
-        return None
+        raise Pulado(f"{original(r)} não tem IMDb ou ano no TMDB")
     titulo = re.sub(r'[<>:"/\\|?*]', "", det.get("title") or det.get("name") or original(r)).strip(" .")
     return f"{titulo} ({data(det)[:4]}) {{imdb-{imdb}}}"
 
 
-def planejar(item, raiz, tipo):
+def planejar(item, raiz, tipo, prog=""):
     """item = nome direto dentro da raiz (pasta, ou arquivo solto de torrent de 1 arquivo)."""
-    if FORMATO.fullmatch(item) and "--refazer" not in sys.argv:
-        return None
     origem = os.path.join(raiz, item)
     arquivo = os.path.isfile(origem)
-    print(f"{CINZA}verificando {item}...{FIM}", end="\r", flush=True)  # some quando termina
-    novo = escolher(os.path.splitext(item)[0] if arquivo else item, tipo, raiz)
-    print("\033[2K", end="")
-    if not novo:
-        log(f"PULADO: {origem}", f"{CINZA}{item}{FIM}\n  {AMARELO}↷ pulado{FIM}\n")
+    print(f"{LIMPA}{CINZA}{prog}verificando {item}...{FIM}", end="\r", flush=True)  # some quando termina
+    try:
+        novo = escolher(os.path.splitext(item)[0] if arquivo else item, tipo, raiz)
+    except Pulado as p:
+        RESUMO["puladas"].append(item)
+        log(f"PULADO ({p}): {origem}", f"{LIMPA}{CINZA}{item}{FIM}\n  {AMARELO}↷ pulado: {p}{FIM}\n")
         return None
-    if novo == item:  # já está certo
+    print(LIMPA, end="")
+    if novo == item:
+        RESUMO["certas"] += 1
         return None
-    print(f"{CINZA}{item}{FIM}\n  {VERDE}→ {novo}{FIM}\n")
+
+    avisos = []
+    ano_antes, ano_depois = termo_busca(item)[1], re.search(r"\((\d{4})\) \{imdb", novo)[1]
+    if ano_antes and ano_antes != ano_depois:
+        avisos.append(f"{AMARELO}ano {ano_antes} → {ano_depois}{FIM}")
+    if os.path.exists(os.path.join(raiz, novo)) and os.path.normcase(novo) != os.path.normcase(item):
+        avisos.append(f"{CINZA}pasta existente{FIM}")
+    print(f"{CINZA}{item}{FIM}\n  {VERDE}→ {novo}{FIM}" + ("   " + "  ".join(avisos) if avisos else "") + "\n")
     destino = os.path.join(raiz, novo, item) if arquivo else os.path.join(raiz, novo)
     return origem, destino
 
@@ -146,14 +220,16 @@ def renomear(origem, destino):
     """Só renomeia, nunca copia: shutil.move copiaria o arquivo inteiro quando ele está em uso.
     Se o arquivo estiver preso (qBittorrent, antivírus, player), tenta de novo por até ~30s."""
     logging.info(f"{origem}  ->  {destino}")  # só no arquivo; a tela já mostrou no planejar
-    for _ in range(10):
+    for tentativa in range(11):
         try:
             os.rename(origem, destino)
-            return print("\033[2K", end="")  # limpa o "tentando de novo", se apareceu
+            return print(LIMPA, end="")  # limpa o "tentando de novo", se apareceu
         except PermissionError:
+            if tentativa == 10:
+                raise Erro(f"Não consegui renomear: outro programa está usando os arquivos de\n  {origem}\n"
+                           f"  Feche o player/media server e rode de novo. Nada foi mexido.") from None
             print(f"{CINZA}arquivo em uso, tentando de novo...{FIM}", end="\r", flush=True)
             time.sleep(3)
-    os.rename(origem, destino)  # última tentativa: se falhar, o erro aparece e nada foi mexido
 
 
 def mover(origem, destino):
@@ -164,12 +240,28 @@ def mover(origem, destino):
         os.makedirs(os.path.dirname(destino), exist_ok=True)
         return renomear(origem, destino)
     if not (os.path.isdir(origem) and os.path.isdir(destino)):
+        pasta, arq = os.path.basename(os.path.dirname(destino)), os.path.basename(destino)
+        RESUMO["conflitos"].append(f"{pasta}: {arq} já existia no destino")
         return log(f"CONFLITO, já existe {destino}; mantido {origem}",
-                   f"  {AMARELO}! já existe {os.path.basename(destino)}, mantido onde estava{FIM}")
+                   f"  {AMARELO}! {arq} já existe no destino, mantido onde estava{FIM}\n")
     for nome in os.listdir(origem):
         mover(os.path.join(origem, nome), os.path.join(destino, nome))
     if not os.listdir(origem):
         os.rmdir(origem)
+
+
+def remover_do_qbit(hash_):
+    host = urllib.parse.urlsplit(QBIT).netloc
+    req = urllib.request.Request(f"{QBIT}/torrents/delete", method="POST",
+                                 data=urllib.parse.urlencode({"hashes": hash_, "deleteFiles": "false"}).encode())
+    try:
+        urllib.request.urlopen(req, timeout=10).close()
+    except urllib.error.HTTPError:
+        raise Erro(f"O qBittorrent ({host}) recusou o acesso.\n  Em Opções → Interface Web, marque "
+                   f"\"Ignorar autenticação para clientes no localhost\". Nada foi renomeado.") from None
+    except urllib.error.URLError:
+        raise Erro(f"Não consegui falar com o qBittorrent em {host}.\n"
+                   f"  Ative a Interface Web (veja o README). Nada foi renomeado.") from None
 
 
 def achar_raiz(alvo):
@@ -184,25 +276,54 @@ def achar_raiz(alvo):
     return None
 
 
+def resumo(segundos):
+    r = RESUMO
+    tempo = f"{int(segundos // 60)}m{int(segundos % 60):02d}s" if segundos >= 60 else f"{segundos:.0f}s"
+    secao(f"Pronto em {tempo}")
+    partes = [f"{VERDE}✔ {plural(r['renomeadas'], 'renomeada', 'renomeadas')}{FIM}"]
+    if r["puladas"]:
+        partes.append(f"{AMARELO}↷ {plural(len(r['puladas']), 'pulada', 'puladas')}{FIM}")
+    if r["conflitos"]:
+        partes.append(f"{AMARELO}! {plural(len(r['conflitos']), 'conflito', 'conflitos')}{FIM}")
+    partes.append(f"{CINZA}{plural(r['certas'], 'já estava certa', 'já estavam certas')}{FIM}")
+    print("  " + "   ".join(partes))
+    if r["puladas"]:
+        print(f"\n  {AMARELO}Puladas:{FIM}    " + f" {CINZA}·{FIM} ".join(r["puladas"]))
+    for c in r["conflitos"]:
+        print(f"  {AMARELO}Conflito:{FIM}   {c}")
+
+
 def main():
+    inicio = time.time()
     achado = achar_raiz(sys.argv[1])
     if not achado:
         return  # download fora das pastas configuradas: ignora
     raiz, tipo, item = achado
 
     if item is None:  # modo manual: organiza a pasta inteira
-        for item in sorted(os.listdir(raiz)):
-            if os.path.isdir(os.path.join(raiz, item)) and (plano := planejar(item, raiz, tipo)):
+        refazer = "--refazer" in sys.argv
+        pastas = sorted(p for p in os.listdir(raiz) if os.path.isdir(os.path.join(raiz, p)))
+        fila = [p for p in pastas if refazer or not FORMATO.fullmatch(p)]
+        RESUMO["certas"] = len(pastas) - len(fila)
+        modo = "modo refazer" if refazer else f"{len(fila)} para organizar"
+        secao(f"{os.path.basename(raiz)} · {raiz} · {plural(len(pastas), 'pasta', 'pastas')} · {modo}")
+        for n, p in enumerate(fila, 1):
+            if plano := planejar(p, raiz, tipo, f"[{n}/{len(fila)}] "):
+                conflitos_antes = len(RESUMO["conflitos"])
                 mover(*plano)
+                RESUMO["renomeadas"] += len(RESUMO["conflitos"]) == conflitos_antes
+        resumo(time.time() - inicio)
         return
 
-    plano = planejar(item, raiz, tipo)  # modo qBittorrent
-    if not plano:
-        return
-    req = urllib.request.Request(f"{QBIT}/torrents/delete", method="POST", data=urllib.parse.urlencode(
-        {"hashes": sys.argv[2], "deleteFiles": "false"}).encode())
-    urllib.request.urlopen(req, timeout=10).close()
-    mover(*plano)  # se o qBittorrent ainda não soltou os arquivos, renomear() espera
+    secao(f"Download concluído: {item}")  # modo qBittorrent
+    if FORMATO.fullmatch(item):
+        print(f"  {CINZA}já está organizado{FIM}")
+    elif plano := planejar(item, raiz, tipo):
+        remover_do_qbit(sys.argv[2])
+        print(f"  {VERDE}✔ Removido do qBittorrent (arquivos mantidos){FIM}")
+        mover(*plano)  # se o qBittorrent ainda não soltou os arquivos, renomear() espera
+    print(f"\n{CINZA}Fechando em 5s...{FIM}")
+    time.sleep(5)
 
 
 if __name__ == "__main__":
@@ -215,9 +336,15 @@ if __name__ == "__main__":
         assert termo_busca("evil dead 2026") == ("evil dead", "2026")
         assert termo_busca("Lost") == ("Lost", None)
         assert norm("FROM") == norm("From") and norm("Os Cavaleiros do Zodíaco!") == norm("os cavaleiros do zodiaco")
+        assert largura("君たち (2023)") == 13
         assert achar_raiz(r"d:\plex\filmes") == (r"D:\Plex\Filmes", "movie", None)
         assert achar_raiz(r"D:\Plex\Series\From\S03\ep1.mkv") == (r"D:\Plex\Series", "tv", "From")
         assert achar_raiz(r"D:\Plex\Temp\x") is None
+        # menu: ↓ ↓ ↑ Enter = 2ª opção; Esc = pula; "3" = 3ª direto
+        teclas = iter(["\xe0", "P", "\xe0", "P", "\xe0", "H", "\r", "\x1b", "3"])
+        assert menu("t", ["a", "b", "c"], lambda: next(teclas)) == 1
+        assert menu("t", ["a", "b", "c"], lambda: next(teclas)) is None
+        assert menu("t", ["a", "b", "c"], lambda: next(teclas)) == 2
         import tempfile
         t = tempfile.mkdtemp()
         os.makedirs(os.path.join(t, "resident evil", "sub"))
@@ -234,7 +361,13 @@ if __name__ == "__main__":
         sys.exit()
     try:
         main()
+    except Erro as e:
+        logging.error(f"ERRO: {e}")
+        print(f"\n{LIMPA}{VERMELHO}✖ {e}{FIM}")
+        input("\nEnter para fechar.")
+    except KeyboardInterrupt:
+        print(f"\n{CINZA}Interrompido.{FIM}")
     except Exception as e:
         logging.exception("ERRO")
-        print(f"{VERMELHO}Erro: {e}{FIM}")
-        input("\nDeu erro (detalhes no renomear.log). Enter para fechar.")
+        print(f"\n{LIMPA}{VERMELHO}✖ Erro inesperado: {e}{FIM}\n  {CINZA}Detalhes no renomear.log{FIM}")
+        input("\nEnter para fechar.")
