@@ -52,6 +52,15 @@ def alinhar(s, w):
     return s + " " * (w - largura(s))
 
 
+def nota(r):
+    """'★ 6.8  12 mil votos' — sem a quantidade, um 10.0 com 1 voto parece melhor que o filme certo."""
+    v = r.get("vote_count") or 0
+    if not v:
+        return "sem votos"
+    qtd = f"{v / 1000:.1f}".rstrip("0").rstrip(".").replace(".", ",") + " mil" if v >= 1000 else str(v)
+    return f"★ {r.get('vote_average', 0):.1f}  {qtd} {'voto' if v == 1 else 'votos'}"
+
+
 def secao(texto):
     print(f"\n{LIMPA}{NEGRITO}━━ {texto} ━━{FIM}\n")
 
@@ -172,7 +181,7 @@ def escolher(nome, tipo, raiz):
         col1 = [f"{original(op)} ({data(op)[:4]})" for op in res]
         col2 = [pt if norm(pt := op.get("title") or op.get("name")) != norm(original(op)) else "" for op in res]
         w1, w2 = max(map(largura, col1)), max(map(largura, col2))
-        linhas = [f"{alinhar(a, w1)}  {CINZA}{alinhar(b, w2)}{FIM}  {AMARELO}★ {op.get('vote_average', 0):.1f}{FIM}"
+        linhas = [f"{alinhar(a, w1)}  {CINZA}{alinhar(b, w2)}{FIM}  {AMARELO}{nota(op)}{FIM}"
                   for a, b, op in zip(col1, col2, res)]
         # ponytail: linha maior que a janela quebra em duas e o redesenho desalinha; cortar se incomodar
         esc = menu(nome, linhas)
@@ -337,6 +346,10 @@ if __name__ == "__main__":
         assert termo_busca("Lost") == ("Lost", None)
         assert norm("FROM") == norm("From") and norm("Os Cavaleiros do Zodíaco!") == norm("os cavaleiros do zodiaco")
         assert largura("君たち (2023)") == 13
+        assert nota({"vote_average": 10, "vote_count": 1}) == "★ 10.0  1 voto"
+        assert nota({"vote_average": 6.78, "vote_count": 3240}) == "★ 6.8  3,2 mil votos"
+        assert nota({"vote_average": 8, "vote_count": 12000}) == "★ 8.0  12 mil votos"
+        assert nota({"vote_count": 0}) == "sem votos"
         assert achar_raiz(r"d:\plex\filmes") == (r"D:\Plex\Filmes", "movie", None)
         assert achar_raiz(r"D:\Plex\Series\From\S03\ep1.mkv") == (r"D:\Plex\Series", "tv", "From")
         assert achar_raiz(r"D:\Plex\Temp\x") is None

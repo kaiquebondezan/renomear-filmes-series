@@ -16,6 +16,8 @@ Título em inglês (ano) {imdb-ttXXXXXXX}
 
 É um script de um arquivo só, sem dependências. Ele busca no [TMDB](https://www.themoviedb.org/) em **pt-BR**, então funciona com pastas salvas com o nome em português. Pode rodar à mão ou sozinho, quando o qBittorrent termina um download.
 
+![Organizando uma pasta de filmes: cada pasta antiga e o nome novo, com aviso quando o ano muda e um resumo no final](docs/organizando.png)
+
 ## Como funciona
 
 - Lê o título e o ano do nome da pasta e descarta o resto (`2160p`, `WEB-DL`, `S03E01`...).
@@ -27,6 +29,10 @@ Título em inglês (ano) {imdb-ttXXXXXXX}
 - Episódio novo de uma série que já está organizada vai direto para a pasta dela, sem perguntar nada.
 - Nunca sobrescreve: se já existir um arquivo com o mesmo nome no destino, o arquivo fica onde estava e o conflito vai para o log.
 - No final, mostra um resumo: quantas foram renomeadas, quais foram puladas (e por quê) e os conflitos. Tudo também fica registrado no `renomear.log`, na mesma pasta do script.
+
+Quando mais de um título bate, a nota e a quantidade de votos ajudam a separar o filme certo de um homônimo:
+
+![Escolha entre dois filmes chamados Guerra Civil, selecionando com as setas](docs/escolha.png)
 
 ## Instalação (Windows)
 
@@ -77,6 +83,10 @@ py "C:\caminho\para\renomear.py" "%F" "%K"
 ```
 
 Marque também **Mostrar janela do console**, senão a janela de escolha não aparece quando houver mais de uma opção.
+
+Quando um download termina, aparece uma janela assim, que fecha sozinha depois de 5 segundos:
+
+![Janela aberta pelo qBittorrent ao concluir um download, renomeando a pasta](docs/qbittorrent.png)
 
 ## Limitações
 
